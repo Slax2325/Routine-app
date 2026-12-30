@@ -31,7 +31,14 @@ label.row{margin-bottom:10px}
 .wide{width:100%;margin-top:12px}
 #banner{border:2px solid var(--acc)}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:6px;padding:8px 12px calc(env(safe-area-inset-bottom) + 8px);background:var(--card)}
-nav button{flex:1;border:0}
+nav button{flex:1;border:0;font-size:.9rem}
+.dawn{background:linear-gradient(170deg,#2a2350,#8a3f6b 60%,#d9684f);color:#fff;text-align:center;border-radius:24px;padding:18px 14px}
+.time{font-size:4.2rem;font-weight:800;line-height:1.1}
+.up{width:100%;min-height:136px;margin-top:12px;border:0;border-radius:28px;background:linear-gradient(135deg,#ffd36b,#ff8a65);color:#2a1206;font-size:1.7rem;font-weight:800}
+.week{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center;margin:8px 0}
+.week span{border:2px solid var(--line);border-radius:10px;padding:6px 0;font-size:.68rem}
+.week .late{border-color:#ff8a65}
+.week .ok{background:#ff9e7a;border-color:#ff9e7a;color:#2a1206}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center;padding:8px}
 .cal button{min-width:0;min-height:44px;border-radius:10px;border-color:transparent;background:color-mix(in srgb,var(--acc) var(--p),var(--bg))}
 .cal button.hi{color:var(--on)}
@@ -41,10 +48,12 @@ input{min-height:48px;background:var(--bg);border:2px solid var(--line);border-r
 <main>
 <div id="banner" class="card" role="alert" hidden></div>
 <section id="today"></section>
+<section id="morning" hidden></section>
 <section id="history" hidden></section>
 <section id="settings" hidden>
  <h1>Settings</h1>
  <div class="card">
+  <label class="row">Wake-up time <input type="time" id="wake"></label>
   <label class="row">Walk reminder <input type="time" id="walk"></label>
   <label class="row">Exercise reminder <input type="time" id="ex"></label>
   <button class="wide" id="on"></button>
@@ -61,15 +70,16 @@ input{min-height:48px;background:var(--bg);border:2px solid var(--line);border-r
 </main>
 <nav>
  <button data-v="today" aria-pressed="true">Today</button>
+ <button data-v="morning" aria-pressed="false">Wake-Up</button>
  <button data-v="history" aria-pressed="false">History</button>
  <button data-v="settings" aria-pressed="false">Settings</button>
 </nav>
 <script>
 const A=[['walk','Daily walk',1],['curls','Dumbbell curls',3],['squats','Bodyweight squats',2],['crunches','Crunches',2],['push','Push-ups',2]];
-const R={walk:'Time for your walk',ex:'Time for your exercises'};
+const R={wake:'Time to get up',walk:'Time for your walk',ex:'Time for your exercises'};
 const MSG=['Routine complete. Nice work.','All done. Another solid day.','Finished. Consistency is adding up.'];
 const $=s=>document.querySelector(s);
-let S={log:{},walk:'08:00',ex:'18:00',on:false,light:false,snz:{},off:{},noted:{}},warned;
+let S={log:{},up:{},wake:'07:00',walk:'08:00',ex:'18:00',on:false,light:false,snz:{},off:{},noted:{}},warned;
 try{Object.assign(S,JSON.parse(localStorage.getItem('daily-routine')))}catch{}
 const save=()=>{try{localStorage.setItem('daily-routine',JSON.stringify(S))}catch{if(!warned)alert('Progress can’t be saved in this browser mode.');warned=1}};
 const key=(d=new Date)=>[d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,'0')).join('-');
@@ -79,6 +89,24 @@ const stats=k=>{const g=A.map(([id,,n])=>range(n).filter(i=>day(k)[id+i]).length
 const fmt=(d,o)=>d.toLocaleDateString(undefined,o);
 const long={weekday:'long',day:'numeric',month:'long'};
 let today=key(),sel=today,month=new Date;month.setDate(1);
+
+const mins=t=>{const[h,m]=t.split(':');return h*60+ +m};
+const diff=r=>mins(r.a)-mins(r.t);
+const onTime=r=>!!r&&diff(r)<=5;
+const gap=x=>{const a=Math.abs(x);return x?(a>59?Math.floor(a/60)+' h ':'')+a%60+' min '+(x>0?'after':'before')+' your target':'Right on your target'};
+
+function morning(){
+ const r=S.up[today],mon=new Date;mon.setDate(mon.getDate()-(mon.getDay()+6)%7);
+ const week=range(7).map(i=>{const d=new Date(mon);d.setDate(d.getDate()+i);return S.up[key(d)]});
+ $('#morning').innerHTML=`<div class="dawn"><svg viewBox="0 0 24 24" width="52" height="52" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 19h20M7 19a5 5 0 0 1 10 0M12 7v3M4.5 11.5l2 2M19.5 11.5l-2 2"/></svg>
+ <h1>Morning Wake-Up</h1><div class="time">${S.wake}</div><p>Target wake-up time</p></div>
+ ${r?`<div class="card"><b>Up at ${r.a}</b><p>Planned ${r.t}. ${gap(diff(r))}.</p><p>${onTime(r)?'You got up on time. A good start to the day.':'Logged. Tomorrow is a fresh start.'}</p><button class="wide" id="undo">Undo</button></div>`:'<button class="up" id="up">I’m Out of Bed</button>'}
+ <div class="card"><b>This week: ${week.filter(onTime).length} of ${week.filter(Boolean).length} logged mornings on time</b>
+ <div class="week">${week.map((x,i)=>`<span class="${x?onTime(x)?'ok':'late':''}">${'MTWTFSS'[i]}<br>${x?x.a:'–'}</span>`).join('')}</div><p class="mute">On time means no more than 5 minutes after your target.</p></div>
+ <button class="wide" id="wcal">Add wake-up alert to Calendar</button>
+ <p class="mute">${S.on?'In-app reminders appear only while the app is open.':'Reminders are off. Turn them on in Settings.'} Use an alarm to actually wake you.</p>
+ <div class="card"><b>History</b>${Object.keys(S.up).sort().reverse().map(k=>{const x=S.up[k];return`<div class="row"><span>${fmt(new Date(k+'T12:00'),{weekday:'short',day:'numeric',month:'short'})}<br><small class="mute">Planned ${x.t}, up ${x.a}</small></span><b>${onTime(x)?'✓ ':''}${diff(x)>0?'+':''}${diff(x)} min</b></div>`}).join('')||'<p class="mute">Your mornings will show here.</p>'}</div>`;
+}
 
 function streak(){const d=new Date;let n=0;if(stats(key(d)).pct<100)d.setDate(d.getDate()-1);while(stats(key(d)).pct===100){n++;d.setDate(d.getDate()-1)}return n}
 
@@ -98,7 +126,7 @@ function render(){
 
  document.documentElement.dataset.theme=S.light?'light':'dark';
  $('meta[name=theme-color]').content=S.light?'#eef1fa':'#141a2e';
- $('#walk').value=S.walk;$('#ex').value=S.ex;
+ morning();$('#wake').value=S.wake;$('#walk').value=S.walk;$('#ex').value=S.ex;
  $('#on').textContent=S.on?'Reminders are on':'Reminders are off';$('#on').setAttribute('aria-pressed',S.on);
  $('#theme').textContent=S.light?'Use dark mode':'Use light mode';
  const p=window.Notification?.permission;
@@ -114,18 +142,18 @@ async function notify(title){
 function check(){
  if(key()!==today){today=sel=key();month=new Date;month.setDate(1);S.snz={};save();render();return}
  const d=new Date,now=d.getHours()*60+d.getMinutes(),s=stats(today),b=$('#banner');
- const due=Object.keys(R).find(id=>{const[h,m]=S[id].split(':');return S.on&&now>=h*60+ +m&&S.off[id]!==today&&!(S.snz[id]>Date.now())&&(id==='walk'?!s.g[0]:s.sets<9)});
+ const due=Object.keys(R).find(id=>{const late=now-mins(S[id]);return S.on&&late>=0&&S.off[id]!==today&&!(S.snz[id]>Date.now())&&(id==='wake'?late<180&&!S.up[today]:id==='walk'?!s.g[0]:s.sets<9)});
  b.hidden=!due;
  if(!due)return;
  if(b.dataset.id!==due){b.dataset.id=due;b.innerHTML=`<b>${R[due]}</b><div class="sets"><button data-z="10">Snooze 10 min</button><button data-z="60">Snooze 1 hour</button><button data-z="0">Dismiss</button></div>`}
  if(S.noted[due]!==today){S.noted[due]=today;save();notify(R[due])}
 }
 
-function calendar(){
+function calendar(ids){
  const stamp=new Date().toISOString().replace(/[-:]|\.\d+/g,'');
  const ev=id=>['BEGIN:VEVENT',`UID:routine-${id}@routine`,`DTSTAMP:${stamp}`,`DTSTART:${today.replace(/-/g,'')}T${S[id].replace(':','')}00`,'DURATION:PT15M','RRULE:FREQ=DAILY',`SUMMARY:${R[id]}`,'BEGIN:VALARM','ACTION:DISPLAY',`DESCRIPTION:${R[id]}`,'TRIGGER:PT0S','END:VALARM','END:VEVENT'];
  const a=document.createElement('a');
- a.href=URL.createObjectURL(new Blob([['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//routine//EN',...ev('walk'),...ev('ex'),'END:VCALENDAR',''].join('\r\n')],{type:'text/calendar'}));
+ a.href=URL.createObjectURL(new Blob([['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//routine//EN',...ids.flatMap(ev),'END:VCALENDAR',''].join('\r\n')],{type:'text/calendar'}));
  a.download='routine-reminders.ics';a.click();
 }
 
@@ -141,7 +169,10 @@ document.addEventListener('click',async e=>{
  else if(b.id==='on'){S.on=!S.on;if(S.on&&window.Notification)await Notification.requestPermission()}
  else if(b.id==='test'){if(window.Notification)await Notification.requestPermission();notify('Test reminder')}
  else if(b.id==='theme')S.light=!S.light;
- else if(b.id==='cal')calendar();
+ else if(b.id==='cal')calendar(['walk','ex']);
+ else if(b.id==='wcal')calendar(['wake']);
+ else if(b.id==='up')S.up[today]={t:S.wake,a:new Date().toTimeString().slice(0,5)};
+ else if(b.id==='undo')delete S.up[today];
  save();render();
 });
 document.addEventListener('change',e=>{const{id,value}=e.target;if(!value)return;S[id]=value;delete S.off[id];delete S.snz[id];delete S.noted[id];save();render()});
