@@ -39,6 +39,14 @@ nav button{flex:1;border:0;font-size:.9rem}
 .week span{border:2px solid var(--line);border-radius:10px;padding:6px 0;font-size:.68rem}
 .week .late{border-color:#ff8a65}
 .week .ok{background:#ff9e7a;border-color:#ff9e7a;color:#2a1206}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr))}
+.sets span{flex:1;align-self:center;text-align:center}
+.name{width:100%}
+.go{background:var(--acc);border-color:var(--acc);color:var(--on)}
+button:disabled{opacity:.35}
+#rest{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 82px);max-width:456px;margin:auto;border:2px solid var(--acc)}
+.left{font-size:2.4rem;font-weight:800}
+.resting main{padding-bottom:calc(env(safe-area-inset-bottom) + 260px)}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center;padding:8px}
 .cal button{min-width:0;min-height:44px;border-radius:10px;border-color:transparent;background:color-mix(in srgb,var(--acc) var(--p),var(--bg))}
 .cal button.hi{color:var(--on)}
@@ -65,9 +73,12 @@ input{min-height:48px;background:var(--bg);border:2px solid var(--line);border-r
   <p class="mute">iPhone doesn’t let this app alert you while it’s closed. Add your two times to Calendar for daily alerts. After changing a time, delete the old events and add them again.</p>
   <button class="wide" id="cal">Add to Calendar</button>
  </div>
+ <button class="wide" data-v="manage">Manage exercises</button>
  <button class="wide" id="theme"></button>
 </section>
+<section id="manage" hidden></section>
 </main>
+<div id="rest" class="card" hidden></div>
 <nav>
  <button data-v="today" aria-pressed="true">Today</button>
  <button data-v="morning" aria-pressed="false">Wake-Up</button>
@@ -79,13 +90,16 @@ const A=[['walk','Daily walk',1],['curls','Dumbbell curls',3],['squats','Bodywei
 const R={wake:'Time to get up',walk:'Time for your walk',ex:'Time for your exercises'};
 const MSG=['Routine complete. Nice work.','All done. Another solid day.','Finished. Consistency is adding up.'];
 const $=s=>document.querySelector(s);
-let S={log:{},up:{},wake:'07:00',walk:'08:00',ex:'18:00',on:false,light:false,snz:{},off:{},noted:{}},warned;
+let S={plan:A.map(x=>[...x]),snap:{},rest:null,log:{},up:{},wake:'07:00',walk:'08:00',ex:'18:00',on:false,light:false,snz:{},off:{},noted:{}},warned;
 try{Object.assign(S,JSON.parse(localStorage.getItem('daily-routine')))}catch{}
-const save=()=>{try{localStorage.setItem('daily-routine',JSON.stringify(S))}catch{if(!warned)alert('Progress can’t be saved in this browser mode.');warned=1}};
+const save=()=>{if(today===key()&&Object.keys(S.log[today]||{}).length)S.snap[today]=S.plan.map(x=>[...x]);try{localStorage.setItem('daily-routine',JSON.stringify(S))}catch{if(!warned)alert('Progress can’t be saved in this browser mode.');warned=1}};
 const key=(d=new Date)=>[d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,'0')).join('-');
 const range=n=>[...Array(n).keys()];
 const day=k=>S.log[k]||{};
-const stats=k=>{const g=A.map(([id,,n])=>range(n).filter(i=>day(k)[id+i]).length),all=g.reduce((a,b)=>a+b);return{g,all,acts:g.filter((v,i)=>v===A[i][2]).length,sets:all-g[0],pct:all*10}};
+const sum=a=>a.reduce((x,y)=>x+y,0);
+const planOf=k=>k===today?S.plan:S.snap[k]||A;
+const esc=t=>t.replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+const stats=k=>{const P=planOf(k),g=P.map(([id,,n])=>range(n).filter(i=>day(k)[id+i]).length),all=sum(g),tot=sum(P.map(x=>x[2])),w=P.findIndex(x=>x[0]==='walk');return{P,g,all,tot,acts:g.filter((v,i)=>v===P[i][2]).length,sets:all-(g[w]||0),st:tot-(P[w]?P[w][2]:0),pct:tot?Math.floor(all*100/tot):0}};
 const fmt=(d,o)=>d.toLocaleDateString(undefined,o);
 const long={weekday:'long',day:'numeric',month:'long'};
 let today=key(),sel=today,month=new Date;month.setDate(1);
@@ -108,25 +122,50 @@ function morning(){
  <div class="card"><b>History</b>${Object.keys(S.up).sort().reverse().map(k=>{const x=S.up[k];return`<div class="row"><span>${fmt(new Date(k+'T12:00'),{weekday:'short',day:'numeric',month:'short'})}<br><small class="mute">Planned ${x.t}, up ${x.a}</small></span><b>${onTime(x)?'✓ ':''}${diff(x)>0?'+':''}${diff(x)} min</b></div>`}).join('')||'<p class="mute">Your mornings will show here.</p>'}</div>`;
 }
 
+let arm=-1,ctx,lock;
+function manage(){$('#manage').innerHTML=`<button data-v="today">‹ Back</button><h1>Manage routine</h1>${S.plan.map(([,name,n],j)=>`<div class="card"><input class="name" data-n="${j}" value="${esc(name)}" maxlength="40" aria-label="Exercise name"><div class="sets"><button data-s="${j}:-1" aria-label="Fewer sets">−</button><span>${n} ${n>1?'sets':'set'}</span><button data-s="${j}:1" aria-label="More sets">+</button></div><div class="sets"><button data-mv="${j}:-1" ${j?'':'disabled'}>↑ Up</button><button data-mv="${j}:1" ${j<S.plan.length-1?'':'disabled'}>↓ Down</button><button data-del="${j}">${arm===j?'Tap again':'Delete'}</button></div></div>`).join('')}<div class="card"><input class="name" id="newname" placeholder="New exercise, e.g. Lunges" maxlength="40"><button class="wide go" id="add">+ Add exercise</button></div>`}
+
+const unlock=()=>{const C=window.AudioContext||window.webkitAudioContext;if(C){ctx||=new C;ctx.resume()}};
+function beep(){if(!ctx)return;ctx.resume();for(const t of[0,.3,.6]){const o=ctx.createOscillator(),v=ctx.createGain();o.frequency.value=880;v.gain.value=.3;o.connect(v).connect(ctx.destination);o.start(ctx.currentTime+t);o.stop(ctx.currentTime+t+.18)}}
+function rest(a){const r=S.rest;if(!r)return;
+ if(a==='x')S.rest=null;
+ else if(a==='pause'){r.left=r.end-Date.now();delete r.end}
+ else if(a==='skip'){r.done=1;delete r.end;delete r.left}
+ else{unlock();r.end=Date.now()+(a==='resume'?r.left:a*1000);delete r.left;delete r.done}}
+function tick(){
+ if(S.rest&&S.rest.day!==today)S.rest=null;
+ const r=S.rest,el=$('#rest');let nx;
+ if(r&&r.end&&Date.now()>=r.end){if(Date.now()-r.end<5000){beep();notify('Rest over')}rest('skip');save()}
+ if(r){const P=S.plan,a=Math.max(0,P.findIndex(x=>x[0]===r.ex));for(const[id,name,n]of[...P.slice(a),...P.slice(0,a)]){const i=id==='walk'?undefined:range(n).find(i=>!day(today)[id+i]);if(i!==undefined){nx={id,name,i};break}}}
+ const st=!nx?'':r.done?'done':r.left!=null?'pause':r.end?'run':'offer',sig=st+(st==='done'?nx.id+nx.i:'');
+ el.hidden=!st;document.body.classList.toggle('resting',!!st);
+ if(el.dataset.s!==sig){el.dataset.s=sig;
+  if(st==='run')navigator.wakeLock?.request('screen').then(l=>lock=l).catch(()=>{});else{lock?.release();lock=null}
+  el.innerHTML=st==='offer'?`<div class="row"><b>Start rest timer</b><button data-r="x">Not now</button></div><div class="sets">${[30,45,60].map(t=>`<button data-r="${t}">${t} sec</button>`).join('')}</div>`
+  :st==='done'?`<b>Rest over. Next: ${esc(nx.name)}, set ${nx.i+1}</b><div class="sets"><button class="go" data-t="${nx.id+nx.i}">Set ${nx.i+1} done</button><button data-r="x">Close</button></div>`
+  :st?`<div class="row"><b>${st==='run'?'Resting':'Paused'}</b><span class="left" id="left"></span></div><div class="sets"><button data-r="${st==='run'?'pause':'resume'}">${st==='run'?'Pause':'Resume'}</button><button data-r="skip">Skip</button></div>`:''}
+ if(st==='run'||st==='pause'){const t=Math.ceil((r.left??r.end-Date.now())/1000);$('#left').textContent=`${t/60|0}:${String(t%60).padStart(2,'0')}`}
+}
+
 function streak(){const d=new Date;let n=0;if(stats(key(d)).pct<100)d.setDate(d.getDate()-1);while(stats(key(d)).pct===100){n++;d.setDate(d.getDate()-1)}return n}
 
 function render(){
  const s=stats(today),l=day(today);
  $('#today').innerHTML=`<p class="mute">${fmt(new Date,long)}</p><div class="pct">${s.pct}%</div>
- <div class="bar" role="progressbar" aria-label="Today" aria-valuenow="${s.pct}">${range(10).map(i=>`<i class="${i<s.all?'f':''}"></i>`).join('')}</div>
- <div class="row"><span>${s.acts} of 5 activities</span><span>${s.sets} of 9 sets</span></div>
+ <div class="bar" style="gap:${s.tot>20?1:4}px" role="progressbar" aria-label="Today" aria-valuenow="${s.pct}">${range(s.tot).map(i=>`<i class="${i<s.all?'f':''}"></i>`).join('')}</div>
+ <div class="row"><span>${s.acts} of ${s.P.length} activities</span><span>${s.sets} of ${s.st} sets</span></div>
  ${s.pct===100?`<p class="card" id="msg">${MSG[new Date().getDate()%3]}</p>`:''}
- ${A.map(([id,name,n],j)=>`<div class="card"><div class="row"><b>${name}</b><span class="mute">${s.g[j]===n?'✓ Done':n>1?s.g[j]+' of '+n:''}</span></div><div class="sets">${range(n).map(i=>`<button data-t="${id+i}" aria-pressed="${!!l[id+i]}">${n>1?(l[id+i]?'✓ ':'')+'Set '+(i+1):l[id+i]?'✓ Walk done':'Mark walk done'}</button>`).join('')}</div></div>`).join('')}`;
+ ${s.P.map(([id,name,n],j)=>`<div class="card"><div class="row"><b>${esc(name)}</b><span class="mute">${s.g[j]===n?'✓ Done':n>1?s.g[j]+' of '+n:''}</span></div><div class="sets grid">${range(n).map(i=>`<button data-t="${id+i}" aria-pressed="${!!l[id+i]}">${n>1?(l[id+i]?'✓ ':'')+'Set '+(i+1):id==='walk'?(l[id+i]?'✓ Walk done':'Mark walk done'):l[id+i]?'✓ Done':'Mark done'}</button>`).join('')}</div></div>`).join('')}<button class="wide" data-v="manage">Customise routine</button>`;
 
  const y=month.getFullYear(),m=month.getMonth(),days=range(new Date(y,m+1,0).getDate()).map(i=>key(new Date(y,m,i+1))),h=stats(sel);
  $('#history').innerHTML=`<div class="row"><button data-m="-1" aria-label="Previous month">‹</button><h1>${fmt(month,{month:'long',year:'numeric'})}</h1><button data-m="1" aria-label="Next month">›</button></div>
  <div class="card"><div class="row">Full days this month<b>${days.filter(k=>stats(k).pct===100).length}</b></div><div class="row">Active days this month<b>${days.filter(k=>stats(k).pct).length}</b></div><div class="row">Full-day streak<b>${streak()}</b></div></div>
  <div class="card cal">${[...'MTWTFSS'].map(d=>`<span class="mute">${d}</span>`).join('')}${'<span></span>'.repeat((month.getDay()+6)%7)}${days.map((k,i)=>{const p=stats(k).pct;return`<button data-d="${k}" class="${p>50?'hi':''} ${k===sel?'sel':''}" style="--p:${p}%" aria-label="${k}: ${p}%">${i+1}</button>`}).join('')}</div>
- <div class="card" id="detail"><b>${fmt(new Date(sel+'T12:00'),long)}: ${h.pct}%</b>${A.map(([,name,n],j)=>`<div class="row"><span>${name}</span><span>${h.g[j]} of ${n}</span></div>`).join('')}</div>`;
+ <div class="card" id="detail"><b>${fmt(new Date(sel+'T12:00'),long)}: ${h.pct}%</b>${sel!==today&&!Object.keys(day(sel)).length?'<p class="mute">Nothing recorded.</p>':h.P.map(([,name,n],j)=>`<div class="row"><span>${esc(name)}</span><span>${h.g[j]} of ${n}</span></div>`).join('')}</div>`;
 
  document.documentElement.dataset.theme=S.light?'light':'dark';
  $('meta[name=theme-color]').content=S.light?'#eef1fa':'#141a2e';
- morning();$('#wake').value=S.wake;$('#walk').value=S.walk;$('#ex').value=S.ex;
+ manage();tick();morning();$('#wake').value=S.wake;$('#walk').value=S.walk;$('#ex').value=S.ex;
  $('#on').textContent=S.on?'Reminders are on':'Reminders are off';$('#on').setAttribute('aria-pressed',S.on);
  $('#theme').textContent=S.light?'Use dark mode':'Use light mode';
  const p=window.Notification?.permission;
@@ -140,9 +179,9 @@ async function notify(title){
 }
 
 function check(){
- if(key()!==today){today=sel=key();month=new Date;month.setDate(1);S.snz={};save();render();return}
+ if(key()!==today){today=sel=key();month=new Date;month.setDate(1);S.snz={};S.rest=null;save();render();return}
  const d=new Date,now=d.getHours()*60+d.getMinutes(),s=stats(today),b=$('#banner');
- const due=Object.keys(R).find(id=>{const late=now-mins(S[id]);return S.on&&late>=0&&S.off[id]!==today&&!(S.snz[id]>Date.now())&&(id==='wake'?late<180&&!S.up[today]:id==='walk'?!s.g[0]:s.sets<9)});
+ const due=Object.keys(R).find(id=>{const late=now-mins(S[id]);return S.on&&late>=0&&S.off[id]!==today&&!(S.snz[id]>Date.now())&&(id==='wake'?late<180&&!S.up[today]:id==='walk'?s.P.some((x,i)=>x[0]==='walk'&&s.g[i]<x[2]):s.sets<s.st)});
  b.hidden=!due;
  if(!due)return;
  if(b.dataset.id!==due){b.dataset.id=due;b.innerHTML=`<b>${R[due]}</b><div class="sets"><button data-z="10">Snooze 10 min</button><button data-z="60">Snooze 1 hour</button><button data-z="0">Dismiss</button></div>`}
@@ -161,8 +200,14 @@ document.addEventListener('click',async e=>{
  const b=e.target.closest('button');if(!b)return;
  check();
  const d=b.dataset;
- if(d.t){const l=S.log[today]||={};l[d.t]?delete l[d.t]:l[d.t]=1}
- else if(d.v){for(const x of document.querySelectorAll('nav button')){x.setAttribute('aria-pressed',x===b);$('#'+x.dataset.v).hidden=x!==b}scrollTo(0,0)}
+ const was=arm;arm=-1;
+ if(d.t){const l=S.log[today]||={},id=d.t.slice(0,-1);if(l[d.t]){delete l[d.t];S.rest=null}else{l[d.t]=1;if(id!=='walk')S.rest={ex:id,day:today}}}
+ else if(d.r)rest(d.r);
+ else if(d.s){const[j,x]=d.s.split(':').map(Number);S.plan[j][2]=Math.min(10,Math.max(1,S.plan[j][2]+x))}
+ else if(d.mv){const[j,x]=d.mv.split(':').map(Number);[S.plan[j],S.plan[j+x]]=[S.plan[j+x],S.plan[j]]}
+ else if(d.del){if(was===+d.del)S.plan.splice(was,1);else arm=+d.del}
+ else if(b.id==='add'){const v=$('#newname').value.trim();if(v)S.plan.push(['x'+Date.now().toString(36),v,2])}
+ else if(d.v){for(const x of['today','morning','history','settings','manage'])$('#'+x).hidden=x!==d.v;for(const x of document.querySelectorAll('nav button'))x.setAttribute('aria-pressed',x.dataset.v===(d.v==='manage'?'today':d.v));scrollTo(0,0)}
  else if(d.m)month.setMonth(month.getMonth()+ +d.m);
  else if(d.d)sel=d.d;
  else if(d.z){const id=$('#banner').dataset.id;if(+d.z){S.snz[id]=Date.now()+d.z*6e4;delete S.noted[id]}else S.off[id]=today}
@@ -175,9 +220,11 @@ document.addEventListener('click',async e=>{
  else if(b.id==='undo')delete S.up[today];
  save();render();
 });
-document.addEventListener('change',e=>{const{id,value}=e.target;if(!value)return;S[id]=value;delete S.off[id];delete S.snz[id];delete S.noted[id];save();render()});
-document.addEventListener('visibilitychange',check);
-setInterval(check,5000);
+document.addEventListener('change',e=>{const{id,value,type}=e.target;if(type!=='time'||!value)return;S[id]=value;delete S.off[id];delete S.snz[id];delete S.noted[id];save();render()});
+document.addEventListener('input',e=>{const j=e.target.dataset.n;if(j===undefined)return;check();S.plan[j][1]=e.target.value.trim()||'Exercise';save()});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('.name'))e.target.id?$('#add').click():e.target.blur()});
+document.addEventListener('visibilitychange',()=>{check();$('#rest').dataset.s='';tick()});
+setInterval(check,5000);setInterval(tick,250);
 navigator.serviceWorker?.register('sw.js').catch(()=>{});
 navigator.storage?.persist?.();
 render();
